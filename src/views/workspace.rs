@@ -12,8 +12,9 @@ use gpui::{
 
 use crate::catalog::{self, Kind};
 use crate::jobs::{JobStatus, Launch};
-use crate::store::{Phase, ProblemKind, Store, StoreEvent};
+use crate::store::{Phase, ProblemKind, Store, StoreEvent, UpdateStep};
 use crate::theme::{Theme, theme};
+use crate::ui::progress::{ProgressCard, progress_card};
 use crate::ui::{InputEvent, TextInput, Tone, button, dot, icon_button};
 use crate::recreate::{ImageDefaults, run_from_container};
 use crate::store::Step;
@@ -142,6 +143,8 @@ pub struct Layout {
     /// The detail panel slides over the list instead of sitting beside it,
     /// when beside it would leave the list too narrow.
     pub detail_overlay: bool,
+    /// Page headers put their buttons on a row under the title.
+    pub stack_headers: bool,
 }
 
 impl Layout {
@@ -149,19 +152,43 @@ impl Layout {
     pub const RAIL: f32 = 60.0;
     /// The narrowest a list may get with a detail panel beside it.
     const MIN_LIST: f32 = 460.0;
+    /// Each breakpoint switches this far apart going up and coming down, so
+    /// dragging the window edge across one can't make the layout flicker.
+    const BAND: f32 = 24.0;
 
     pub fn new(width: f32, height: f32) -> Self {
-        let compact_sidebar = width < 1000.0;
-        let content_width = width - if compact_sidebar { Self::RAIL } else { Self::SIDEBAR };
-        let detail_width = (content_width * 0.4).clamp(340.0, 500.0).min(content_width - 24.0);
-        Self {
-            width,
-            height,
-            compact_sidebar,
-            content_width,
-            detail_width,
-            detail_overlay: content_width - detail_width < Self::MIN_LIST,
+        Self::compute(width, height, width < 1000.0, None, None)
+    }
+
+    /// The layout for a new window size, keeping the current arrangement
+    /// until a breakpoint is clearly crossed.
+    pub fn resized(self, width: f32, height: f32) -> Self {
+        if (width - self.width).abs() < 0.5 && (height - self.height).abs() < 0.5 {
+            return self;
         }
+        let compact = if self.compact_sidebar {
+            width < 1000.0 + Self::BAND
+        } else {
+            width < 1000.0 - Self::BAND
+        };
+        Self::compute(width, height, compact, Some(self.detail_overlay), Some(self.stack_headers))
+    }
+
+    fn compute(width: f32, height: f32, compact: bool, overlay: Option<bool>, stacked: Option<bool>) -> Self {
+        let content_width = width - if compact { Self::RAIL } else { Self::SIDEBAR };
+        // Grows smoothly with the window instead of jumping between fixed sizes.
+        let detail_width = (content_width * 0.36).clamp(340.0, 600.0).min(content_width - 24.0);
+        let room = content_width - detail_width;
+        let detail_overlay = match overlay {
+            Some(true) => room < Self::MIN_LIST + Self::BAND,
+            _ => room < Self::MIN_LIST - if overlay.is_some() { Self::BAND } else { 0.0 },
+        };
+        let stack_headers = match stacked {
+            Some(true) => content_width < 900.0 + Self::BAND,
+            Some(false) => content_width < 900.0 - Self::BAND,
+            None => content_width < 900.0,
+        };
+        Self { width, height, compact_sidebar: compact, content_width, detail_width, detail_overlay, stack_headers }
     }
 
     /// How wide a page's list is, given whether a detail panel is open.
@@ -222,6 +249,9 @@ pub struct Workspace {
     /// How much history charts show.
     pub chart_window: Duration,
     pub layout: Layout,
+    /// Re-renders once a second while anything is in progress, so elapsed
+    /// times and quiet warnings stay current.
+    _ticker: Option<gpui::Task<()>>,
     next_toast: usize,
     _subs: Vec<Subscription>,
 }
@@ -233,10 +263,8 @@ impl Workspace {
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, Self::on_store_event),
             cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify()),
-            cx.observe_window_appearance(window, |_, window, cx| {
-                cx.set_global(Theme::for_appearance(window.appearance()));
-                cx.notify();
-            }),
+            // The theme follows the Appearance setting; render applies it.
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify()),
         ];
 
         // The close button stops the services first, like Quit.
@@ -263,9 +291,40 @@ impl Workspace {
             chart_hover: None,
             chart_window: Duration::from_secs(5 * 60),
             layout: Layout::default(),
+            _ticker: None,
             next_toast: 0,
             _subs: subs,
         }
+    }
+
+    fn is_busy(&self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        store.phase != Phase::Ready || store.running_jobs() > 0 || self.logs.is_some()
+    }
+
+    fn ensure_ticker(&mut self, cx: &mut Context<Self>) {
+        if self._ticker.is_some() {
+            return;
+        }
+        self._ticker = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let keep = this
+                    .update(cx, |this, cx| {
+                        let busy = this.is_busy(cx);
+                        if busy {
+                            cx.notify();
+                        } else {
+                            this._ticker = None;
+                        }
+                        busy
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn request_quit(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -650,13 +709,14 @@ impl Workspace {
         cx: &App,
     ) -> AnyElement {
         let t = theme(cx);
-        // Actions wrap under the title when the window is too narrow for both.
+        // Narrow windows put the buttons on their own row under the title
+        // (at a fixed breakpoint, so they don't hop around while resizing).
+        let stacked = self.layout.stack_headers;
         div()
             .flex()
-            .flex_wrap()
+            .when(stacked, |d| d.flex_col().items_start())
+            .when(!stacked, |d| d.items_center().justify_between())
             .flex_shrink_0()
-            .items_center()
-            .justify_between()
             .gap_x_4()
             .gap_y_2()
             .px_6()
@@ -668,12 +728,20 @@ impl Workspace {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
+                    .when(!stacked, |d| d.flex_1())
                     .min_w(px(200.))
                     .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(title.into()))
                     .when_some(subtitle, |d, s| d.child(div().text_xs().text_color(t.text_muted).child(s))),
             )
-            .child(div().flex().flex_wrap().items_center().justify_end().gap_2().children(actions))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .when(!stacked, |d| d.justify_end())
+                    .gap_2()
+                    .children(actions),
+            )
             .into_any_element()
     }
 
@@ -833,6 +901,7 @@ impl Workspace {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx);
+        let running_panel = (!self.layout.compact_sidebar).then(|| self.running_panel(cx)).flatten();
         let store = self.store.read(cx);
         let running = store.containers.data.iter().filter(|c| c.is_running()).count();
         let count = |n: usize| (n > 0).then(|| n.to_string());
@@ -906,6 +975,7 @@ impl Workspace {
 
         let services = store.services_running();
         let version = store.version().map(|v| format!("container {v}")).unwrap_or_default();
+        let update = store.update_available().map(|r| r.version.clone());
         let status_text = if store.status.loaded {
             if services { "Services running" } else { "Services stopped" }
         } else {
@@ -965,6 +1035,7 @@ impl Workspace {
                     .child(div().text_xs().text_color(t.text_faint).child("for Apple container")),
             )
             .child(div().id("nav").flex_1().min_h_0().overflow_y_scroll().px_2().children(nav))
+            .children(running_panel)
             .child(
                 div()
                     .id("service-status")
@@ -986,6 +1057,26 @@ impl Workspace {
                             .child(div().text_sm().font_weight(FontWeight::MEDIUM).text_color(t.text).child(status_text)),
                     )
                     .when(!version.is_empty(), |d| d.child(div().text_xs().text_color(t.text_faint).child(version)))
+                    .when_some(update, |d, v| {
+                        d.child(
+                            div()
+                                .id("update-available")
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(t.accent_soft)
+                                .text_xs()
+                                .text_color(t.text)
+                                .cursor_pointer()
+                                .child(dot(t.accent))
+                                .child(format!("Update available: {v}"))
+                                .tooltip(|_, cx| crate::ui::tooltip("Update the container tool".into(), cx))
+                                .on_click(cx.listener(|this, _, window, cx| this.begin_update(window, cx))),
+                        )
+                    })
                     .child(div().flex().gap_1().child(if services {
                         button("svc-stop", "Stop")
                             .small()
@@ -1006,6 +1097,92 @@ impl Workspace {
                     )),
             )
             .into_any_element()
+    }
+
+    /// What's running right now, in the sidebar: how long each command has
+    /// been going, its latest output, a warning if it's gone quiet, and Cancel.
+    fn running_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = theme(cx);
+        let store = self.store.read(cx);
+        let jobs: Vec<_> = store
+            .active_jobs()
+            .map(|j| (j.id, j.title.clone(), j.duration(), j.last_line(), j.quiet_for(), j.cancelling))
+            .collect();
+        if jobs.is_empty() {
+            return None;
+        }
+        let more = jobs.len().saturating_sub(3);
+        let rows = jobs.into_iter().take(3).map(|(id, title, took, last, quiet, cancelling)| {
+            div()
+                .id(("running", id))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.expanded_jobs.insert(id);
+                    this.set_page(Page::Activity, window, cx);
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().min_w_0().text_xs().font_weight(FontWeight::MEDIUM).truncate().child(title))
+                        .child(div().text_xs().text_color(t.text_faint).child(crate::ui::progress::elapsed(took)))
+                        .child(
+                            icon_button(("running-cancel", id), if cancelling { "…" } else { "✕" })
+                                .tooltip(if cancelling { "Cancelling…" } else { "Cancel" })
+                                .disabled(cancelling)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.store.update(cx, |s, cx| {
+                                        s.cancel_job(id);
+                                        cx.notify();
+                                    })
+                                })),
+                        ),
+                )
+                .child(crate::ui::progress::activity_bar(("running-bar", id), cx))
+                .when_some(last, |d, line| {
+                    d.child(div().font_family(crate::theme::MONO).text_xs().text_color(t.text_muted).truncate().child(line))
+                })
+                .when(quiet.is_some(), |d| {
+                    d.child(div().text_xs().text_color(t.warning).child(format!(
+                        "No output for {}",
+                        crate::ui::progress::elapsed(quiet.unwrap_or_default())
+                    )))
+                })
+        });
+        Some(
+            div()
+                .mx_2()
+                .mt_2()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(div().px_2().pb_1().child(crate::ui::section_label("Running now", cx)))
+                .children(rows)
+                .when(more > 0, |d| {
+                    d.child(div().px_2().text_xs().text_color(t.text_faint).child(format!("and {more} more in Activity")))
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The theme from the Appearance setting (or the system's, for "System").
+    fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::settings::Appearance;
+        let wanted = match self.store.read(cx).settings.appearance {
+            Appearance::System => Theme::for_appearance(window.appearance()),
+            Appearance::Light => Theme::light(),
+            Appearance::Dark => Theme::dark(),
+        };
+        if theme(cx).dark != wanted.dark {
+            cx.set_global(wanted);
+        }
     }
 
     pub fn start_services(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1032,65 +1209,146 @@ impl Workspace {
         );
     }
 
+    /// The full-window progress screen: startup, updating, quitting, and
+    /// problems that need an answer before the app is useful.
     fn render_startup(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx);
-        let phase = self.store.read(cx).phase.clone();
-        let (icon, title, detail, actions): (&str, String, String, Vec<AnyElement>) = match phase {
-            Phase::Detecting => ("◎", "Looking for the container tool…".into(), String::new(), vec![]),
-            Phase::Starting => (
-                "◎",
-                "Starting container services…".into(),
-                "This can take a minute the first time, while the Linux kernel downloads.".into(),
-                vec![],
-            ),
-            Phase::Quitting => (
-                "◎",
-                "Stopping container services…".into(),
-                "Your containers are being shut down cleanly. The app will close when it's done.".into(),
-                vec![button("quit-now", "Quit now").ghost().on_click(|_, _, cx| cx.quit()).into_any_element()],
-            ),
-            Phase::Problem(problem) => {
-                let mut actions = vec![
-                    button("retry", "Try again")
+        let store = self.store.read(cx);
+        let phase = store.phase.clone();
+        let waited = store.phase_since.elapsed();
+        let long = |secs: u64| waited >= Duration::from_secs(secs);
+        let restart = |label: &'static str, primary: bool, cx: &mut Context<Self>| {
+            let b = button(SharedString::from(format!("restart-{label}")), label);
+            let b = if primary { b.primary() } else { b };
+            b.on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.restart_services(cx))))
+                .into_any_element()
+        };
+
+        let card = match phase {
+            Phase::Detecting => ProgressCard {
+                id: "detecting".into(),
+                icon: "◎",
+                title: "Looking for the container tool…".into(),
+                detail: None,
+                working: true,
+                elapsed: long(3).then_some(waited),
+                last_line: None,
+                warning: long(30).then(|| "This usually takes a second. The container tool may not be responding.".into()),
+                actions: if long(30) {
+                    vec![button("retry-detect", "Try again")
                         .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.boot(cx))))
-                        .into_any_element(),
-                ];
+                        .into_any_element()]
+                } else {
+                    vec![]
+                },
+            },
+            Phase::Starting => ProgressCard {
+                id: "starting".into(),
+                icon: "◎",
+                title: "Starting container services…".into(),
+                detail: Some("This can take a minute the first time, while the Linux kernel downloads.".into()),
+                working: true,
+                elapsed: Some(waited),
+                last_line: None,
+                warning: long(120).then(|| {
+                    "This is taking longer than usual. A slow download can do this, or the services may be stuck; restarting them usually helps.".into()
+                }),
+                actions: if long(120) { vec![restart("Restart services", false, cx)] } else { vec![] },
+            },
+            Phase::Quitting => ProgressCard {
+                id: "quitting".into(),
+                icon: "◎",
+                title: "Stopping container services…".into(),
+                detail: Some("Your containers are being shut down cleanly. The app closes when it's done.".into()),
+                working: true,
+                elapsed: Some(waited),
+                last_line: None,
+                warning: long(45).then(|| "Some containers take a while to stop. You can quit now; they'll keep stopping on their own.".into()),
+                actions: vec![button("quit-now", "Quit now").ghost().on_click(|_, _, cx| cx.quit()).into_any_element()],
+            },
+            Phase::Updating(step) => {
+                let output = store.update_output();
+                let (title, detail) = match step {
+                    UpdateStep::StoppingServices => (
+                        "Stopping services for the update…",
+                        "Apple's updater only runs while the services are stopped.",
+                    ),
+                    UpdateStep::Installing => (
+                        "Updating the container tool…",
+                        "Enter your password if macOS asks. Downloading and installing can take a few minutes; \
+                         the services start again when it's done.",
+                    ),
+                };
+                ProgressCard {
+                    id: "updating".into(),
+                    icon: "◎",
+                    title: title.into(),
+                    detail: Some(detail.into()),
+                    working: true,
+                    elapsed: Some(waited),
+                    last_line: output.last().cloned(),
+                    warning: long(600).then(|| {
+                        "This is taking a long time. If nothing is happening, quit the app; the installer stops on its own.".into()
+                    }),
+                    actions: vec![],
+                }
+            }
+            Phase::Problem(problem) => {
+                let mut actions = vec![];
                 match problem.kind {
                     ProblemKind::WontStart => {
-                        actions.insert(
-                            0,
-                            button("restart", "Restart services")
-                                .primary()
-                                .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.restart_services(cx))))
-                                .into_any_element(),
-                        );
-                        actions.push(
-                            button("continue", "Continue anyway")
-                                .ghost()
-                                .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.continue_anyway(cx))))
-                                .into_any_element(),
-                        );
+                        actions.push(restart("Restart services", true, cx));
+                        actions.push(button("retry", "Try again")
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.boot(cx))))
+                            .into_any_element());
+                        actions.push(button("continue", "Continue anyway")
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.continue_anyway(cx))))
+                            .into_any_element());
                     }
                     ProblemKind::NotInstalled => {
-                        actions.insert(
-                            0,
-                            button("get", "Get the container tool")
-                                .primary()
-                                .on_click(|_, _, cx| cx.open_url("https://github.com/apple/container/releases"))
-                                .into_any_element(),
-                        );
-                        actions.push(
-                            button("settings", "Settings")
+                        actions.push(button("get", "Get the container tool")
+                            .primary()
+                            .on_click(|_, _, cx| cx.open_url("https://github.com/apple/container/releases"))
+                            .into_any_element());
+                        actions.push(button("retry", "Check again")
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.boot(cx))))
+                            .into_any_element());
+                        actions.push(button("settings", "Settings")
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.store.update(cx, |s, cx| s.continue_anyway(cx));
+                                this.set_page(Page::Settings, window, cx);
+                            }))
+                            .into_any_element());
+                    }
+                    ProblemKind::UpdateFailed => {
+                        actions.push(button("start-after-update", "Start services")
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.boot(cx))))
+                            .into_any_element());
+                        actions.push(button("retry-update", "Try the update again")
+                            .on_click(cx.listener(|this, _, window, cx| this.begin_update(window, cx)))
+                            .into_any_element());
+                        if let Some(log) = store.update_log.clone() {
+                            actions.push(button("update-log", "Show the log")
                                 .ghost()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.store.update(cx, |s, cx| s.continue_anyway(cx));
-                                    this.set_page(Page::Settings, window, cx);
-                                }))
-                                .into_any_element(),
-                        );
+                                .on_click(move |_, _, cx| cx.reveal_path(&log))
+                                .into_any_element());
+                        }
                     }
                 }
-                ("⚠", problem.title, problem.detail, actions)
+                ProgressCard {
+                    id: "problem".into(),
+                    icon: "⚠",
+                    title: problem.title,
+                    detail: Some(problem.detail),
+                    working: false,
+                    elapsed: None,
+                    last_line: None,
+                    warning: None,
+                    actions,
+                }
             }
             Phase::Ready => unreachable!(),
         };
@@ -1099,28 +1357,33 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
+            .p_6()
             .bg(t.bg)
-            .child(
-                div()
-                    .w(px(460.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_3()
-                    .p_8()
-                    .rounded_xl()
-                    .bg(t.surface)
-                    .border_1()
-                    .border_color(t.border)
-                    .shadow_lg()
-                    .child(div().text_3xl().text_color(t.accent).child(icon))
-                    .child(div().text_lg().text_center().font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(title))
-                    .when(!detail.is_empty(), |d| {
-                        d.child(div().text_sm().text_center().text_color(t.text_muted).child(detail))
-                    })
-                    .when(!actions.is_empty(), |d| d.child(div().mt_2().flex().gap_2().children(actions))),
-            )
+            .child(progress_card(card, cx))
             .into_any_element()
+    }
+
+    /// Asks, then updates the container tool.
+    pub fn begin_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let target = store.update_available().map(|r| r.version.clone());
+        let running = store.containers.data.iter().filter(|c| c.is_running()).count();
+        let message = match &target {
+            Some(v) => format!("Update the container tool to {v}?"),
+            None => "Run Apple's container updater?".to_owned(),
+        };
+        let detail = format!(
+            "The services are stopped first{}, then Apple's updater downloads and installs the new version \
+             (macOS asks for your password). The services start again when it's done.",
+            if running > 0 { format!(", which stops {running} running container(s)") } else { String::new() }
+        );
+        self.confirm(&message, &detail, "Update", window, cx, |this, _, cx| {
+            this.sheet = None;
+            let result = this.store.update(cx, |s, cx| s.start_update(cx));
+            if let Err(e) = result {
+                this.toast("Couldn't start the update".into(), Some(e), Tone::Danger, None, cx);
+            }
+        });
     }
 
     fn render_toasts(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1206,6 +1469,30 @@ impl Workspace {
     fn render_services_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = theme(cx);
         let store = self.store.read(cx);
+        if let Some((client, server)) = store.services_outdated().filter(|_| store.services_running()) {
+            return Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_6()
+                    .py_2()
+                    .bg(t.warning_soft)
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(div().text_color(t.warning).child("⚠"))
+                    .child(div().flex_1().text_sm().text_color(t.text).child(format!(
+                        "The services are still running version {server}, but the container tool is {client}. Restart them to finish updating."
+                    )))
+                    .child(
+                        button("banner-restart", "Restart services")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.restart_services(cx)))),
+                    )
+                    .into_any_element(),
+            );
+        }
         if !store.status.loaded || store.services_running() {
             return None;
         }
@@ -1264,7 +1551,11 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx);
         let viewport = window.viewport_size();
-        self.layout = Layout::new(viewport.width / px(1.), viewport.height / px(1.));
+        self.layout = self.layout.resized(viewport.width / px(1.), viewport.height / px(1.));
+        self.apply_theme(window, cx);
+        if self.is_busy(cx) {
+            self.ensure_ticker(cx);
+        }
         let phase = self.store.read(cx).phase.clone();
         let ready = phase == Phase::Ready;
 
@@ -1359,7 +1650,7 @@ mod tests {
 
         // Wide: the detail panel grows, but not past its maximum.
         let wide = Layout::new(2400.0, 1400.0);
-        assert_eq!(wide.detail_width, 500.0);
+        assert_eq!(wide.detail_width, 600.0);
         assert!(!wide.detail_overlay);
     }
 }

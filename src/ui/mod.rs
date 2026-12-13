@@ -2,6 +2,7 @@
 
 pub mod input;
 pub mod list_input;
+pub mod progress;
 pub mod select;
 pub mod widgets;
 

@@ -9,6 +9,7 @@ use crate::catalog::Kind;
 use crate::theme::{MONO, theme};
 use crate::ui::{button, card, card_header, dot, icon_button, property, switch};
 use crate::views::charts::{self, ChartSeries, ChartSpec, segmented_bar};
+use crate::settings::Appearance;
 use crate::views::workspace::Workspace;
 
 impl Workspace {
@@ -28,6 +29,46 @@ impl Workspace {
             .resolved_program()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| store.cli.program_path().display().to_string());
+
+        let store = self.store.read(cx);
+        let update = store.update_available().cloned();
+        let checked = store.release_checked;
+        let release_error = store.release_error.clone();
+        let latest = store.latest_release.clone();
+        let updates_row = div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(match (&update, &latest, &release_error) {
+                (Some(r), _, _) => div().text_color(t.text).child(format!("Version {} is available", r.version)),
+                (None, Some(_), _) => div().text_color(t.text).child("Up to date"),
+                (None, None, Some(e)) => div().text_color(t.text_muted).child(e.clone()),
+                (None, None, None) => div().text_color(t.text_muted).child("Not checked yet"),
+            })
+            .when_some(checked, |d, at| {
+                let mins = at.elapsed().as_secs() / 60;
+                d.child(div().text_xs().text_color(t.text_faint).child(if mins == 0 {
+                    "Checked just now".to_owned()
+                } else {
+                    format!("Checked {mins} min ago")
+                }))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .when_some(update.clone(), |d, r| {
+                        let url = r.url.clone();
+                        d.child(button("do-update", format!("Update to {}…", r.version)).small().primary().on_click(
+                            cx.listener(|this, _, window, cx| this.begin_update(window, cx)),
+                        ))
+                        .child(button("release-notes", "What's new").small().on_click(move |_, _, cx| cx.open_url(&url)))
+                    })
+                    .child(button("check-updates", "Check now").small().ghost().on_click(cx.listener(|this, _, _, cx| {
+                        this.store.update(cx, |s, cx| s.check_for_updates(cx))
+                    }))),
+            );
 
         let header = self.page_header(
             "System",
@@ -70,7 +111,8 @@ impl Workspace {
                     })),
             )
             .child(property("Container tool", div().child(version.map(|v| format!("version {v}")).unwrap_or("—".into())), cx))
-            .child(property("Location", div().font_family(MONO).text_xs().child(program), cx));
+            .child(property("Location", div().font_family(MONO).text_xs().child(program), cx))
+            .child(property("Updates", updates_row, cx));
         if let Some(server) = &status.server {
             services = services.child(property("Service version", div().child(server.version.clone()), cx));
         }
@@ -183,9 +225,10 @@ impl Workspace {
                 )));
             }
             None => {
-                disk_body = disk_body.child(div().text_sm().text_color(t.text_muted).child(
-                    disk_error.unwrap_or_else(|| "Loading…".into()),
-                ));
+                disk_body = disk_body.child(match disk_error {
+                    Some(e) => div().text_sm().text_color(t.text_muted).child(e).into_any_element(),
+                    None => crate::ui::progress::loading_panel("disk-loading", "Measuring disk usage…", cx),
+                });
             }
         }
         let _ = SystemDf::default();
@@ -277,7 +320,7 @@ impl Workspace {
                 props_body = props_body.child(property(key, div().font_family(MONO).text_xs().child(v), cx));
             }
         } else {
-            props_body = props_body.child(div().text_sm().text_color(t.text_muted).child("Loading…"));
+            props_body = props_body.child(crate::ui::progress::loading_panel("props-loading", "Loading configuration…", cx));
         }
         let props_card = card(cx)
             .child(
@@ -300,26 +343,18 @@ impl Workspace {
                     .flex_1()
                     .overflow_y_scroll()
                     .p_6()
-                    .child(if self.layout.content_width >= 1240.0 {
-                        // Wide: status and usage on the left, storage and config on the right.
+                    // Cards flow into as many columns as fit (one, two or three),
+                    // each at least ~380 px wide, sharing the space evenly.
+                    .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_start()
                             .gap_4()
-                            .child(div().flex_1().min_w_0().flex().flex_col().gap_4().child(services_card).child(usage_card))
-                            .child(div().flex_1().min_w_0().flex().flex_col().gap_4().child(disk_card).child(dns_card).child(props_card))
-                    } else {
-                        div()
-                            .max_w(px(820.))
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .child(services_card)
-                            .child(usage_card)
-                            .child(disk_card)
-                            .child(dns_card)
-                            .child(props_card)
-                    }),
+                            .children([services_card, usage_card, disk_card, dns_card, props_card].into_iter().map(|card| {
+                                div().flex_grow(1.).flex_shrink(1.).flex_basis(px(420.)).min_w(px(380.)).child(card)
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -407,6 +442,45 @@ impl Workspace {
                 |s, on| s.confirm_destructive = on,
             ))
             .child(row(
+                "check-updates",
+                "Check for updates",
+                "Looks for new releases of the container tool every few hours (asks GitHub; nothing about you is sent).",
+                settings.check_for_updates,
+                true,
+                cx,
+                |s, on| s.check_for_updates = on,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_6()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Appearance"))
+                            .child(div().text_xs().text_color(t.text_muted).child("Follow the system, or always use light or dark.")),
+                    )
+                    .child(div().flex_shrink_0().flex().gap_1().children(
+                        [(Appearance::System, "System"), (Appearance::Light, "Light"), (Appearance::Dark, "Dark")].into_iter().map(
+                            |(value, label)| {
+                                let b = button(SharedString::from(format!("appearance-{label}")), label).small();
+                                let b = if settings.appearance == value { b.primary() } else { b };
+                                b.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.store.update(cx, |s, cx| s.update_settings(|st| st.appearance = value, cx))
+                                }))
+                            },
+                        ),
+                    )),
+            )
+            .child(row(
                 "debug",
                 "Debug output",
                 "Adds --debug to every command, for troubleshooting.",
@@ -465,7 +539,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.page_header("Settings", None, vec![], cx))
-            .child(div().id("settings").flex_1().overflow_y_scroll().px_6().py_2().child(body))
+            .child(div().id("settings").flex_1().overflow_y_scroll().px_6().py_2().child(div().w_full().max_w(px(760.)).mx_auto().child(body)))
             .into_any_element()
     }
 }

@@ -21,6 +21,19 @@ pub struct Settings {
     pub debug: bool,
     /// The `container` binary; empty means the one on `PATH`.
     pub program: String,
+    /// Look for new releases of the container tool.
+    pub check_for_updates: bool,
+    /// Light, dark, or follow the system.
+    pub appearance: Appearance,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl Default for Settings {
@@ -32,6 +45,8 @@ impl Default for Settings {
             refresh_seconds: 5,
             debug: false,
             program: String::new(),
+            check_for_updates: true,
+            appearance: Appearance::System,
         }
     }
 }

@@ -109,7 +109,9 @@ impl Workspace {
 
         let body = if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Networks], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("networks-loading", "Loading networks…", cx)
+        } else if all.is_empty() {
             empty_state("⇄", "No networks", "Create a network to let containers talk to each other by name.", None, cx)
                 .into_any_element()
         } else {
@@ -269,7 +271,9 @@ impl Workspace {
 
         let body = if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Volumes], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("volumes-loading", "Loading volumes…", cx)
+        } else if all.is_empty() {
             empty_state(
                 "▤",
                 "No volumes",
@@ -437,7 +441,9 @@ impl Workspace {
         );
         let body = if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Registries], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("registries-loading", "Loading sign-ins…", cx)
+        } else if all.is_empty() {
             empty_state(
                 "☁",
                 "Not signed in anywhere",
@@ -513,7 +519,9 @@ impl Workspace {
             .into_any_element()
         } else if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Machines], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("machines-loading", "Loading machines…", cx)
+        } else if all.is_empty() {
             empty_state(
                 "▭",
                 "No machines",
@@ -630,6 +638,44 @@ impl Workspace {
             cx,
         );
 
+        // A build or builder command in progress: show it here, where it matters.
+        let builder_job = store
+            .active_jobs()
+            .find(|j| matches!(j.command.path().first().copied(), Some("builder" | "build")))
+            .map(|j| (j.id, j.title.clone(), j.duration(), j.last_line(), j.quiet_for(), j.cancelling));
+        let progress = builder_job.map(|(id, title, took, last, quiet, cancelling)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .bg(t.accent_soft)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().text_sm().font_weight(FontWeight::MEDIUM).child(format!("{title}…")))
+                        .child(div().text_xs().text_color(t.text_muted).child(crate::ui::progress::elapsed(took)))
+                        .child(
+                            button("builder-cancel", if cancelling { "Cancelling…" } else { "Cancel" })
+                                .small()
+                                .disabled(cancelling)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.store.update(cx, |s, cx| {
+                                        s.cancel_job(id);
+                                        cx.notify();
+                                    })
+                                })),
+                        ),
+                )
+                .child(crate::ui::progress::activity_bar("builder-bar", cx))
+                .when_some(last, |d, l| {
+                    d.child(div().font_family(MONO).text_xs().text_color(t.text_muted).truncate().child(l))
+                })
+                .when_some(quiet, |d, q| d.child(crate::ui::progress::stall_note(q, cx)))
+        });
         let status_card = card(cx)
             .child(card_header("Status", cx))
             .child(
@@ -661,6 +707,7 @@ impl Workspace {
                         ))
                         .child(property("Image", div().text_xs().child(b.configuration.image.reference.clone()), cx))
                     })
+                    .children(progress)
                     .when_some(error, |d, e| d.child(div().text_xs().text_color(t.danger).child(e)))
                     .child(div().text_xs().text_color(t.text_muted).child(
                         "Building starts the builder automatically. Start it yourself to give it more CPUs or memory.",
@@ -688,7 +735,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(header)
-            .child(div().id("builder").flex_1().overflow_y_scroll().p_6().child(div().max_w(px(640.)).child(status_card)))
+            .child(div().id("builder").flex_1().overflow_y_scroll().p_6().child(div().w_full().max_w(px(760.)).mx_auto().child(status_card)))
             .into_any_element()
     }
 }

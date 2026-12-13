@@ -108,7 +108,9 @@ impl Workspace {
 
         let body: AnyElement = if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Containers], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("containers-loading", "Loading containers…", cx)
+        } else if all.is_empty() {
             empty_state(
                 "▣",
                 "No containers yet",
@@ -206,6 +208,7 @@ impl Workspace {
             .map(format_bytes)
             .unwrap_or_else(|| if running { "…".into() } else { "—".into() });
         let ports = c.configuration.published_ports.clone();
+        let busy = self.store.read(cx).busy_with(&c.id).map(|j| (j.title.clone(), j.duration()));
 
         let (start_id, stop_id, restart_id, del_id) = (id.clone(), id.clone(), id.clone(), id.clone());
         let select_id = id.clone();
@@ -258,7 +261,21 @@ impl Workspace {
                     .child(div().text_sm().text_color(t.text_muted).child(cpu)),
             )
             .when(cols.memory, |d| d.child(div().w(px(80.)).text_sm().text_color(t.text_muted).child(mem)))
-            .child(
+            .when_some(busy.clone(), |d, (title, took)| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("busy-{}", id)))
+                        .w(px(96.))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap_1p5()
+                        .child(crate::ui::progress::pulse(SharedString::from(format!("busy-dot-{}", id)), t.accent))
+                        .child(div().text_xs().text_color(t.text_muted).child(crate::ui::progress::elapsed(took)))
+                        .tooltip(move |_, cx| crate::ui::tooltip(format!("{title}…").into(), cx)),
+                )
+            })
+            .when(busy.is_none(), |d| d.child(
                 div()
                     .w(px(96.))
                     .flex()
@@ -292,7 +309,7 @@ impl Workspace {
                                 this.delete_container(&del_id, running, window, cx)
                             })),
                     ),
-            )
+            ))
             .into_any_element()
     }
 
@@ -734,6 +751,7 @@ impl Workspace {
             logs.scroll.scroll_to_bottom();
         }
         let status = job.status.clone();
+        let job_age = job.duration();
         let scroll = logs.scroll.clone();
         div()
             .size_full()
@@ -756,11 +774,17 @@ impl Workspace {
                     .font_family(MONO)
                     .text_xs()
                     .when(lines.is_empty(), |d| {
-                        d.child(div().text_color(t.text_faint).child(if status.is_running() {
-                            "Waiting for output…"
+                        let waited = job_age;
+                        d.child(if status.is_running() && waited < std::time::Duration::from_secs(10) {
+                            crate::ui::progress::loading_panel("logs-connecting", "Reading logs…", cx)
+                        } else if status.is_running() {
+                            div()
+                                .text_color(t.text_faint)
+                                .child("No logs yet. This container hasn't printed anything; new lines appear here as they're written.")
+                                .into_any_element()
                         } else {
-                            "No logs."
-                        }))
+                            div().text_color(t.text_faint).child("No logs.").into_any_element()
+                        })
                     })
                     .children(lines.into_iter().map(|l| {
                         div()

@@ -19,7 +19,7 @@ cmd="$*"
 case "$cmd" in
   "--experimental-dump-help") cat "$fixtures/container.json" ;;
   "system version --format json")
-    echo '[{"appName":"container","buildType":"release","commit":"mock","version":"1.7.1"}]' ;;
+    echo "[{\"appName\":\"container\",\"buildType\":\"release\",\"commit\":\"mock\",\"version\":\"${MOCK_CONTAINER_VERSION:-1.7.1}\"}]" ;;
   "system status --format json") cat "$data/status.json" ;;
   "list --all --format json") cat "$data/containers.json" ;;
   "stats --format json --no-stream"*)

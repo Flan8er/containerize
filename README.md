@@ -36,6 +36,8 @@
   - [Command forms](#command-forms)
   - [Editing and duplicating containers](#editing-and-duplicating-containers)
   - [Pages](#pages)
+  - [Progress and loading](#progress-and-loading)
+  - [Updating the container tool](#updating-the-container-tool)
   - [Charts](#charts)
   - [Responsive layout](#responsive-layout)
   - [UI components](#ui-components)
@@ -602,6 +604,52 @@ When a container made by an older CLI version can't start (`keyNotFound "inherit
 | **All commands** | Every command in the model, grouped, searchable, with CLI help; unsupported ones dimmed | Open any command's form |
 | **Settings** | Preferences | See [settings](#settings-and-saved-state) |
 
+### Progress and loading
+
+Everything that takes time looks the same (`ui/progress.rs`), and says honestly how it's going:
+
+- **Full-window waits:** startup, starting services, updating, quitting and problems all use one
+  progress card, with a pulsing icon, an activity bar and elapsed time. A plain-language note
+  appears when a step runs longer than usual, with what to do about it.
+- **Running now:** the sidebar lists every command in progress, with how long it's been running,
+  an activity bar, its latest output line and a Cancel button. Click one to open it in Activity.
+- **In place:**
+  - Container rows show a pulsing dot and elapsed time while a command works on them.
+  - The Image builder card shows its start or build, with live output.
+  - The Logs tab shows "Reading logs…" while connecting.
+  - Lists show a loading state until their first load.
+- **Hangs vs. slow work:**
+  - Each job records when it last printed something. After 45 s of silence it says so (*No
+    output for…*), which separates a stuck command from a slow one. Nothing is killed
+    automatically, because some legitimate work is quiet for a while.
+  - Cancel stops the command's whole process group (SIGTERM, then SIGKILL after 2 s) and reports
+    straight away.
+  - A finished command never waits on helper processes that inherited its output pipes; the old
+    runner did, which made some jobs look stuck.
+
+### Updating the container tool
+
+The app checks GitHub for the newest release at launch and every 6 hours (Settings → *Check for
+updates*), using macOS's own `curl`; nothing about you is sent. When a newer version exists, the
+sidebar and System page say so.
+
+**Update…** uses Apple's own `update-container.sh`, installed next to `container`:
+
+1. **Stop the services.** The script refuses to run while they're up, and never stops them itself.
+2. **Run the script as administrator** (macOS asks for your password). `PATH` is set explicitly,
+   because an admin shell's `PATH` is minimal and the script calls `container` and `jq` by name.
+   Its output goes to a log file, which the update screen follows.
+3. **Detect the new version and start the services again.** While the update runs, the app's
+   phase is *Updating*: nothing else starts the services, the auto-refresh is paused, and quitting
+   leaves the installer to finish on its own.
+
+If it fails, or you dismiss the password prompt, a screen explains what happened, with *Start
+services*, *Try the update again* and *Show the log*. If the services are left running an older
+version than the CLI, a banner offers to restart them.
+
+With the mock CLI, `MOCK_CONTAINER_VERSION=1.7.0` makes an update appear, and
+`tools/mock-cli/bin/update-container.sh` rehearses the whole flow, without a password prompt.
+
 ### Charts
 
 GPUI has no chart widgets. `views/charts.rs` draws with `canvas` and `PathBuilder`, following these
@@ -627,20 +675,24 @@ The time window is 5 or 15 minutes. History is kept in memory for the session on
 
 ### Responsive layout
 
-`views::workspace::Layout` is recomputed from the window size on every frame:
+`views::workspace::Layout` is recomputed from the window size on every frame. Every breakpoint
+has **hysteresis**: it switches at a slightly different width going up than coming down (±24 px),
+so dragging the window edge across one can't make the layout flicker.
 
 | Window width | Sidebar | Detail panel | Lists |
 |---|---|---|---|
 | < 860 px | Icon rail (names on hover) | Slides over the list | Full width |
 | 860–1000 px | Icon rail | Beside the list | Narrower columns |
-| ≥ 1000 px | Full sidebar | Beside, 40% of the content (340–500 px) | All columns when they fit |
+| ≥ 1000 px | Full sidebar | Beside, 36% of the content (340–600 px) | All columns when they fit |
 
 Other adaptations:
 - **List columns** step aside as space shrinks. Containers drop the CPU trend line, then memory,
   then ports; Images drop the created date, then the size; Volumes drop the disk usage.
-- **Page headers** wrap their buttons.
-- **Forms** stay within the window.
-- **All commands** uses 1, 2 or 3 columns; **System** uses 2 columns when wide.
+- **Page headers** move their buttons onto their own row below 900 px of content, at a fixed point
+  rather than wrapping unpredictably.
+- **Forms** grow with the window (half its width, 560–720 px) and never exceed it.
+- **All commands** uses 1, 2 or 3 columns. **System's** cards flow into as many columns as fit, each
+  at least ~380 px. Settings and Image builder content is centred, with a readable maximum width.
 
 The minimum window is 720 × 480.
 
@@ -657,8 +709,8 @@ The minimum window is 720 × 480.
 
 ### Theme
 
-`Theme` is a GPUI global, picked from the window's appearance and updated when the system
-switches between light and dark. It defines surfaces, borders, text tiers, accent, status colors
+`Theme` is a GPUI global, set from the *Appearance* setting: System (follows macOS and updates
+when it switches), Light or Dark. It defines surfaces, borders, text tiers, accent, status colors
 (success, warning, danger, each with a soft background), and the three chart series colors. Text
 uses the macOS system font; code and paths use Menlo.
 
@@ -694,6 +746,8 @@ Both files live in `~/Library/Application Support/Containerize/`.
 | `confirm_destructive` | `true` | Ask before deleting, cleaning up, killing or stopping services |
 | `refresh_seconds` | `5` | Auto-refresh interval; `0` turns it (and usage history) off |
 | `debug` | `false` | Add `--debug` to every command |
+| `check_for_updates` | `true` | Look for new container tool releases every few hours |
+| `appearance` | `"system"` | `"system"`, `"light"` or `"dark"` |
 | `program` | `""` | Path to the `container` binary. Empty means `PATH`, then `/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin`, `~/bin`. The fallbacks matter because apps opened from Finder get a minimal `PATH` without `/usr/local/bin` |
 
 **`session.json`** (state): `running_at_quit`, the containers to restart. It's read once at
@@ -705,6 +759,7 @@ launch and then cleared.
 |---|---|
 | `CONTAINERIZE_CLI` | Use this binary instead of the setting. While set, nothing is saved to either file, so development against the mock never touches your real preferences |
 | `MOCK_CONTAINER_LOG` | Only read by the mock CLI: appends every invocation to this file |
+| `MOCK_CONTAINER_VERSION` | Only read by the mock CLI: the version it reports (default `1.7.1`) |
 
 ---
 
@@ -720,11 +775,11 @@ cargo run  -p container-cli --example status    # read-only commands against the
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `container-cli` unit | 7 | Shell quoting; global flags after the path; port mapping, key=value and value-enum parsing; lenient JSON parsing; sizes |
+| `container-cli` unit | 9 | Shell quoting; global flags after the path; port mapping, key=value and value-enum parsing; lenient JSON parsing; sizes; **finding the binary outside a minimal `PATH`** |
 | `tests/argv.rs` | 11 | Exact argv for commands in every group: flag order, positionals after flags, extra words, generic resources, nested conversions, display, `--debug`, a missing binary |
 | `tests/form.rs` | 4 | **Every** command builds from its path; **every** field of every command round-trips through its editor; editing produces the right argv; validation rejects bad values; special fields |
 | `tests/schema.rs` | 9 | The whole model **audited** against the saved 1.7.1 help dumps **and the installed CLI** (if there is one); unique paths; `check` allows, names missing flags, rejects missing commands, trusts unverified plugins; support queries; raw commands; the runner refuses before spawning |
-| App unit (`src/`) | 18 | Catalog completeness; job output (`\r`, ANSI); restart decisions; recreate mapping (image defaults, user/env/command differences, skipped settings, sizes); chart axis maxima; date, reference and layout breakpoints |
+| App unit (`src/`) | 21 | Catalog completeness; job output (`\r`, ANSI); **Cancel stops helpers and reports promptly; jobs finish even when a helper holds their output**; restart decisions; version comparison; recreate mapping; chart axis maxima; dates, references; layout breakpoints and **resize hysteresis** |
 | Doc tests | 2 | Crate examples |
 
 **Schema tests** are what keep the model honest. They fail when a flag has the wrong shape, or

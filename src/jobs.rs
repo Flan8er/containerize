@@ -16,6 +16,11 @@ use container_cli::args::shell_join;
 use container_cli::{Command, ContainerCli};
 
 const MAX_LINES: usize = 5_000;
+/// A running job that has printed nothing for this long might be stuck.
+pub const STALL_AFTER: Duration = Duration::from_secs(45);
+/// After the process exits, how long to wait for its last output. Helpers it
+/// started can keep the pipes open long after, so don't wait for them.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// How a command is run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +75,10 @@ pub struct Job {
     pub status: JobStatus,
     /// Background jobs (log followers, refreshes) stay out of the activity list.
     pub quiet: bool,
+    /// Cancel was pressed; the process is being stopped.
+    pub cancelling: bool,
+    /// When output last arrived (or the job started).
+    pub last_output: Instant,
     seen_generation: u64,
     shared: Arc<Mutex<Shared>>,
     cancel: Arc<AtomicBool>,
@@ -136,6 +145,8 @@ impl Job {
             finished: None,
             status: JobStatus::Running,
             quiet,
+            cancelling: false,
+            last_output: Instant::now(),
             seen_generation: 0,
             shared: shared.clone(),
             cancel: cancel.clone(),
@@ -154,14 +165,33 @@ impl Job {
         job
     }
 
-    pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
+    pub fn cancel(&mut self) {
+        if self.status.is_running() {
+            self.cancelling = true;
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// How long it's been running without printing anything, once that's
+    /// long enough to be worth mentioning.
+    pub fn quiet_for(&self) -> Option<Duration> {
+        let quiet = self.last_output.elapsed();
+        (self.status.is_running() && quiet >= STALL_AFTER).then_some(quiet)
+    }
+
+    /// The most recent non-empty output line.
+    pub fn last_line(&self) -> Option<String> {
+        let s = self.shared.lock().unwrap();
+        s.lines.iter().rev().find(|l| !l.text.trim().is_empty()).map(|l| l.text.trim().to_owned())
     }
 
     /// Picks up new output and the exit status. Returns true if anything changed.
     pub fn poll(&mut self) -> bool {
         let shared = self.shared.lock().unwrap();
         let changed = shared.generation != self.seen_generation;
+        if changed {
+            self.last_output = Instant::now();
+        }
         self.seen_generation = shared.generation;
         if let Some(end) = &shared.end
             && self.status.is_running()
@@ -182,7 +212,10 @@ impl Job {
 }
 
 fn run(mut process: Process, stdin: Option<String>, shared: Arc<Mutex<Shared>>, cancel: Arc<AtomicBool>) {
+    use std::os::unix::process::CommandExt;
     process.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Its own process group, so Cancel can stop the helpers it starts too.
+    process.process_group(0);
     let mut child = match process.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -203,9 +236,10 @@ fn run(mut process: Process, stdin: Option<String>, shared: Arc<Mutex<Shared>>, 
 
     let status = loop {
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            break JobStatus::Cancelled;
+            stop_group(&mut child);
+            // Report it right away; stray output pipes don't hold it up.
+            finish(&shared, JobStatus::Cancelled);
+            return;
         }
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break JobStatus::Succeeded,
@@ -217,8 +251,11 @@ fn run(mut process: Process, stdin: Option<String>, shared: Arc<Mutex<Shared>>, 
             Err(e) => break JobStatus::Failed(e.to_string()),
         }
     };
-    for reader in readers.into_iter().flatten() {
-        let _ = reader.join();
+    // Give the readers a moment for the last lines, but don't wait on
+    // helpers that inherited the pipes and are still running.
+    let deadline = Instant::now() + DRAIN_GRACE;
+    while readers.iter().flatten().any(|r| !r.is_finished()) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
     }
     // A failure's most useful message is usually its last error line.
     let status = match status {
@@ -236,6 +273,22 @@ fn run(mut process: Process, stdin: Option<String>, shared: Arc<Mutex<Shared>>, 
         other => other,
     };
     finish(&shared, status);
+}
+
+/// Asks the process group to stop (SIGTERM), then forces it (SIGKILL).
+fn stop_group(child: &mut std::process::Child) {
+    let group = format!("-{}", child.id());
+    let _ = Process::new("/bin/kill").args(["-TERM", "--", &group]).status();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    let _ = Process::new("/bin/kill").args(["-KILL", "--", &group]).status();
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn finish(shared: &Mutex<Shared>, status: JobStatus) {
@@ -340,6 +393,53 @@ pub fn spawn_detached(program: &Path, args: &[&str]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs `sh -c script` the way a job does; returns its shared state.
+    fn start(script: &str) -> (Arc<Mutex<Shared>>, Arc<AtomicBool>) {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut p = Process::new("/bin/sh");
+        p.arg("-c").arg(script).stdin(Stdio::null());
+        let (s, c) = (shared.clone(), cancel.clone());
+        thread::spawn(move || run(p, None, s, c));
+        (shared, cancel)
+    }
+
+    fn wait_for_end(shared: &Mutex<Shared>, limit: Duration) -> Option<JobStatus> {
+        let deadline = Instant::now() + limit;
+        while Instant::now() < deadline {
+            if let Some(end) = shared.lock().unwrap().end.clone() {
+                return Some(end);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        None
+    }
+
+    #[test]
+    fn cancel_stops_helpers_that_hold_the_output_open() {
+        // Like `container`, it starts a helper that inherits stdout and outlives it.
+        let marker = std::env::temp_dir().join(format!("job-cancel-{}", std::process::id()));
+        let script = format!("(sleep 30; touch {}) & sleep 30", marker.display());
+        let (shared, cancel) = start(&script);
+        thread::sleep(Duration::from_millis(200));
+        let asked = Instant::now();
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(wait_for_end(&shared, Duration::from_secs(5)), Some(JobStatus::Cancelled));
+        assert!(asked.elapsed() < Duration::from_secs(4), "took {:?}", asked.elapsed());
+        // The helper was stopped with the group, so it never gets to run on.
+        thread::sleep(Duration::from_millis(300));
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn finishes_even_when_a_helper_keeps_the_output_open() {
+        let (shared, _) = start("sleep 5 & echo started");
+        let end = wait_for_end(&shared, Duration::from_secs(5));
+        assert_eq!(end, Some(JobStatus::Succeeded));
+        let lines: Vec<String> = shared.lock().unwrap().lines.iter().map(|l| l.text.clone()).collect();
+        assert_eq!(lines, ["started"]);
+    }
 
     #[test]
     fn strips_colors() {

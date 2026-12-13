@@ -487,7 +487,8 @@ impl Render for CommandSheet {
         let t = theme(cx);
         // Fit the window: never wider than 640, never taller than the window.
         let viewport = window.viewport_size();
-        let width = (viewport.width / px(1.) - 48.0).clamp(320.0, 640.0);
+        let vw = viewport.width / px(1.);
+        let width = (vw * 0.5).clamp(560.0, 720.0).min(vw - 48.0).max(320.0);
         let max_height = (viewport.height / px(1.) - 48.0).max(320.0);
         let store = self.store.read(cx);
         let preview = store.cli.display(&self.cmd);

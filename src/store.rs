@@ -59,6 +59,22 @@ pub enum Phase {
     Problem(Problem),
     /// Stopping services before quitting.
     Quitting,
+    /// Updating the container tool. Nothing else touches the services meanwhile.
+    Updating(UpdateStep),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStep {
+    StoppingServices,
+    Installing,
+}
+
+/// The newest release of the container tool.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Release {
+    pub version: String,
+    pub url: String,
+    pub published: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +88,7 @@ pub struct Problem {
 pub enum ProblemKind {
     NotInstalled,
     WontStart,
+    UpdateFailed,
 }
 
 /// One loaded list (or value), with its last error.
@@ -91,6 +108,14 @@ pub struct Store {
     pub settings: Settings,
     pub cli: ContainerCli,
     pub phase: Phase,
+    /// When the current phase began.
+    pub phase_since: Instant,
+    pub latest_release: Option<Release>,
+    pub release_checked: Option<Instant>,
+    pub release_error: Option<String>,
+    /// Where the running update writes its output.
+    pub update_log: Option<std::path::PathBuf>,
+    _update_checker: Option<Task<()>>,
     pub status: Res<Option<SystemStatusInfo>>,
     pub containers: Res<Vec<WithRaw<ContainerInfo>>>,
     pub stats: HashMap<String, ContainerStats>,
@@ -139,6 +164,12 @@ impl Store {
             settings,
             cli,
             phase: Phase::Detecting,
+            phase_since: Instant::now(),
+            latest_release: None,
+            release_checked: None,
+            release_error: None,
+            update_log: None,
+            _update_checker: None,
             status: Res::default(),
             containers: Res::default(),
             stats: HashMap::new(),
@@ -168,6 +199,7 @@ impl Store {
             restarting: HashMap::new(),
         };
         this.start_refresh_timer(cx);
+        this.start_update_checker(cx);
         this
     }
 
@@ -350,8 +382,130 @@ impl Store {
     }
 
     fn set_phase(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        if std::mem::discriminant(&self.phase) != std::mem::discriminant(&phase) {
+            self.phase_since = Instant::now();
+        }
         self.phase = phase;
         cx.notify();
+    }
+
+    // -----------------------------------------------------------------
+    // Updates
+
+    fn start_update_checker(&mut self, cx: &mut Context<Self>) {
+        self._update_checker = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            loop {
+                let alive = this.update(cx, |this, cx| {
+                    if this.settings.check_for_updates {
+                        this.check_for_updates(cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_secs(6 * 60 * 60)).await;
+            }
+        }));
+    }
+
+    /// Asks GitHub for the newest release (no personal data is sent).
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { fetch_latest_release() }).await;
+            this.update(cx, |this, cx| {
+                this.release_checked = Some(Instant::now());
+                match result {
+                    Ok(release) => {
+                        this.latest_release = Some(release);
+                        this.release_error = None;
+                    }
+                    Err(e) => this.release_error = Some(e),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The newest release, if it's newer than what's installed.
+    pub fn update_available(&self) -> Option<&Release> {
+        let installed = self.version()?;
+        self.latest_release.as_ref().filter(|r| version_newer(&r.version, installed))
+    }
+
+    /// The services still run an older version than the CLI (e.g. right
+    /// after an update, before they're restarted).
+    pub fn services_outdated(&self) -> Option<(String, String)> {
+        let status = self.status.data.as_ref()?;
+        let client = status.client.as_ref()?.version.clone();
+        let server = status.server.as_ref()?.version.clone();
+        (!client.is_empty() && !server.is_empty() && client != server).then_some((client, server))
+    }
+
+    /// Updates the container tool with Apple's `update-container.sh`:
+    /// stop the services (the script refuses while they run), run the
+    /// script as administrator, then detect the new version and start the
+    /// services again. Nothing else starts the services meanwhile.
+    pub fn start_update(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let binary = self.cli.resolved_program().ok_or("The container tool wasn't found.")?;
+        let script = binary.with_file_name("update-container.sh");
+        if !script.is_file() {
+            return Err(format!("Apple's update script wasn't found at {}.", script.display()));
+        }
+        let log = std::env::temp_dir().join(format!("containerize-update-{}.log", std::process::id()));
+        let _ = std::fs::write(&log, "");
+        self.update_log = Some(log.clone());
+        self.cancel_all_jobs();
+        self.set_phase(Phase::Updating(UpdateStep::StoppingServices), cx);
+        let cli = self.cli.clone().timeout(Some(STOP_TIMEOUT));
+        cx.spawn(async move |this, cx| {
+            let background = cx.background_executor().clone();
+            background
+                .spawn(async move {
+                    let _ = cli.output(&Command::from(SystemStop::default()));
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.services_stopped = true;
+                this.set_phase(Phase::Updating(UpdateStep::Installing), cx);
+            })
+            .ok();
+            let result = background.spawn(async move { run_update_script(&script, &log) }).await;
+            this.update(cx, |this, cx| match result {
+                // Detect the new version and start the services again.
+                Ok(()) => this.boot(cx),
+                Err(detail) => this.set_phase(
+                    Phase::Problem(Problem {
+                        kind: ProblemKind::UpdateFailed,
+                        title: "The update didn't finish".into(),
+                        detail,
+                    }),
+                    cx,
+                ),
+            })
+            .ok();
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// The last lines the update script printed.
+    pub fn update_output(&self) -> Vec<String> {
+        let Some(text) = self.update_log.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) else {
+            return Vec::new();
+        };
+        let lines: Vec<String> = text.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
+        lines[lines.len().saturating_sub(6)..].to_vec()
+    }
+
+    fn cancel_all_jobs(&mut self) {
+        for job in &mut self.jobs {
+            if job.status.is_running() && job.launch == Launch::Direct {
+                job.cancel();
+            }
+        }
     }
 
     // -----------------------------------------------------------------
@@ -362,10 +516,16 @@ impl Store {
         if self.phase == Phase::Quitting {
             return;
         }
+        // Mid-update the services are already stopped, and the installer
+        // carries on by itself.
+        if matches!(self.phase, Phase::Updating(_)) {
+            cx.quit();
+            return;
+        }
         let should_stop = self.settings.stop_services_on_quit
             && !self.services_stopped
             && !matches!(self.phase, Phase::Problem(Problem { kind: ProblemKind::NotInstalled, .. }));
-        for job in &self.jobs {
+        for job in &mut self.jobs {
             if job.status.is_running() && job.launch == Launch::Direct {
                 job.cancel();
             }
@@ -698,9 +858,19 @@ impl Store {
     }
 
     pub fn cancel_job(&mut self, id: usize) {
-        if let Some(job) = self.job(id) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
             job.cancel();
         }
+    }
+
+    /// The visible jobs still running, oldest first.
+    pub fn active_jobs(&self) -> impl Iterator<Item = &Job> {
+        self.jobs.iter().filter(|j| !j.quiet && j.status.is_running())
+    }
+
+    /// A running job acting on this item (container, image, network…).
+    pub fn busy_with(&self, subject: &str) -> Option<&Job> {
+        self.active_jobs().find(|j| catalog::job_subjects(&j.command).iter().any(|s| s == subject))
     }
 
     pub fn running_jobs(&self) -> usize {
@@ -868,6 +1038,81 @@ impl Step {
     }
 }
 
+/// Fetches the newest release from GitHub with macOS's own `curl`.
+fn fetch_latest_release() -> Result<Release, String> {
+    let out = std::process::Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "https://api.github.com/repos/apple/container/releases/latest",
+        ])
+        .output()
+        .map_err(|e| format!("couldn't check for updates: {e}"))?;
+    if !out.status.success() {
+        return Err("couldn't reach GitHub to check for updates".into());
+    }
+    let json: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let version = json["tag_name"].as_str().ok_or("no version in the release")?.trim_start_matches('v').to_owned();
+    Ok(Release {
+        version,
+        url: json["html_url"].as_str().unwrap_or("https://github.com/apple/container/releases").to_owned(),
+        published: json["published_at"].as_str().map(str::to_owned),
+    })
+}
+
+/// Runs Apple's update script as administrator (the macOS password prompt),
+/// writing its output to `log`.
+fn run_update_script(script: &std::path::Path, log: &std::path::Path) -> Result<(), String> {
+    // Against the mock CLI, rehearse without the password prompt.
+    if std::env::var_os("CONTAINERIZE_CLI").is_some() {
+        let file = std::fs::File::create(log).map_err(|e| e.to_string())?;
+        let status = std::process::Command::new(script)
+            .stdout(file.try_clone().map_err(|e| e.to_string())?)
+            .stderr(file)
+            .status()
+            .map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("The mock update failed.".into()) };
+    }
+    let quote = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+    // The script calls `container` and `jq` by name; an admin shell's PATH is minimal.
+    let shell = format!(
+        "export PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin; {} > {} 2>&1",
+        quote(script),
+        quote(log)
+    );
+    let applescript = format!(
+        "do shell script \"{}\" with administrator privileges",
+        shell.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", &applescript])
+        .output()
+        .map_err(|e| format!("couldn't run the update: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if stderr.contains("-128") || stderr.contains("User canceled") {
+        return Err("The administrator password wasn't entered, so nothing was changed. \
+                    Your services are stopped; start them again from here."
+            .into());
+    }
+    let tail = std::fs::read_to_string(log).unwrap_or_default();
+    let last: Vec<&str> = tail.lines().filter(|l| !l.trim().is_empty()).collect();
+    Err(last[last.len().saturating_sub(3)..].join("\n"))
+}
+
+/// Whether version `a` is newer than `b` (`1.10.0` > `1.9.2`).
+pub fn version_newer(a: &str, b: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> {
+        v.trim_start_matches('v').split(['.', '-']).map_while(|p| p.parse().ok()).collect()
+    };
+    parse(a) > parse(b)
+}
+
 fn make_cli(settings: &Settings) -> ContainerCli {
     ContainerCli::new().program(settings.program()).debug(settings.debug)
 }
@@ -1031,6 +1276,15 @@ mod tests {
         // `gone` was deleted (or was a --rm container) since.
         let remembered = ["web".into(), "db".into(), "gone".into(), "buildkit".into(), "web".into()];
         assert_eq!(containers_to_restart(&remembered, &list), ["web"]);
+    }
+
+    #[test]
+    fn compares_versions_numerically() {
+        assert!(version_newer("1.10.0", "1.9.2"));
+        assert!(version_newer("1.7.2", "1.7.1"));
+        assert!(version_newer("v2.0", "1.99.99"));
+        assert!(!version_newer("1.7.1", "1.7.1"));
+        assert!(!version_newer("1.7.0", "1.7.1"));
     }
 
     #[test]

@@ -30,6 +30,7 @@ impl Workspace {
                     j.launch,
                     j.lines(),
                     j.command.clone(),
+                    (j.quiet_for(), j.cancelling, j.last_line()),
                 )
             })
             .collect();
@@ -61,7 +62,7 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .children(jobs.into_iter().map(|(id, title, line, status, took, launch, lines, cmd)| {
+                .children(jobs.into_iter().map(|(id, title, line, status, took, launch, lines, cmd, (quiet, cancelling, last))| {
                     let expanded = self.expanded_jobs.contains(&id);
                     let (color, label, tone) = match &status {
                         JobStatus::Running => (t.accent, "Running".to_owned(), Tone::Accent),
@@ -107,9 +108,29 @@ impl Workspace {
                                 .when(launch != Launch::Direct, |d| {
                                     d.child(badge(if launch == Launch::Terminal { "Terminal" } else { "Admin" }, Tone::Neutral, cx))
                                 })
-                                .child(badge(label, tone, cx))
-                                .child(div().w(px(60.)).text_xs().text_color(t.text_faint).child(duration(took))),
+                                .child(badge(if cancelling { "Cancelling…".into() } else { label }, tone, cx))
+                                .child(div().w(px(72.)).text_xs().text_color(t.text_faint).child(if status.is_running() {
+                                    crate::ui::progress::elapsed(took)
+                                } else {
+                                    duration(took)
+                                })),
                         )
+                        // Working: a live bar, the latest line, and a warning if it's gone quiet.
+                        .when(status.is_running(), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .px_6()
+                                    .pb_3()
+                                    .child(crate::ui::progress::activity_bar(("job-bar", id), cx))
+                                    .when_some(last.filter(|_| !expanded), |d, l| {
+                                        d.child(div().font_family(MONO).text_xs().text_color(t.text_muted).truncate().child(l))
+                                    })
+                                    .when_some(quiet, |d, q| d.child(crate::ui::progress::stall_note(q, cx))),
+                            )
+                        })
                         .when(expanded, |d| {
                             d.child(
                                 div()
@@ -156,9 +177,18 @@ impl Workspace {
                                             .flex()
                                             .gap_2()
                                             .when(status.is_running(), |d| {
-                                                d.child(button(("cancel", id), "Cancel").small().danger().on_click(cx.listener(
-                                                    move |this, _, _, cx| this.store.update(cx, |s, _| s.cancel_job(id)),
-                                                )))
+                                                d.child(
+                                                    button(("cancel", id), if cancelling { "Cancelling…" } else { "Cancel" })
+                                                        .small()
+                                                        .danger()
+                                                        .disabled(cancelling)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.store.update(cx, |s, cx| {
+                                                                s.cancel_job(id);
+                                                                cx.notify();
+                                                            })
+                                                        })),
+                                                )
                                             })
                                             .child(button(("copy-line", id), "Copy command").small().on_click(move |_, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))

@@ -493,6 +493,28 @@ pub fn refresh_after(path: &[&str]) -> &'static [Kind] {
     }
 }
 
+/// The names a command acts on (container IDs, images, networks…), so the
+/// UI can show which items are busy.
+pub fn job_subjects(cmd: &Command) -> Vec<String> {
+    let mut subjects = Vec::new();
+    for spec in cmd.field_specs() {
+        let named = matches!(
+            spec.name,
+            "id" | "ids" | "targets" | "names" | "images" | "references" | "reference" | "server" | "domain"
+        ) || spec.id == "config.management.name"
+            || (spec.name == "name" && spec.positional.is_some());
+        if !named {
+            continue;
+        }
+        match cmd.get(&spec.id) {
+            Some(FieldValue::Text(t)) if !t.is_empty() => subjects.push(t),
+            Some(FieldValue::List(items)) => subjects.extend(items.into_iter().filter(|i| !i.is_empty())),
+            _ => {}
+        }
+    }
+    subjects
+}
+
 /// `subnet_v6` → "Subnet v6".
 pub fn humanize(name: &str) -> String {
     let spaced = name.replace(['_', '-'], " ");

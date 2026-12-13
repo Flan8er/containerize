@@ -67,7 +67,9 @@ impl Workspace {
 
         let body: AnyElement = if let Some(error) = error.filter(|_| all.is_empty()) {
             self.load_error(&error, &[Kind::Images], cx)
-        } else if loaded && all.is_empty() {
+        } else if !loaded {
+            crate::ui::progress::loading_panel("images-loading", "Loading images…", cx)
+        } else if all.is_empty() {
             empty_state(
                 "◈",
                 "No images yet",
