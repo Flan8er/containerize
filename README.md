@@ -694,7 +694,7 @@ Both files live in `~/Library/Application Support/Containerize/`.
 | `confirm_destructive` | `true` | Ask before deleting, cleaning up, killing or stopping services |
 | `refresh_seconds` | `5` | Auto-refresh interval; `0` turns it (and usage history) off |
 | `debug` | `false` | Add `--debug` to every command |
-| `program` | `""` | Path to the `container` binary; empty uses `PATH` |
+| `program` | `""` | Path to the `container` binary. Empty means `PATH`, then `/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin`, `~/bin`. The fallbacks matter because apps opened from Finder get a minimal `PATH` without `/usr/local/bin` |
 
 **`session.json`** (state): `running_at_quit`, the containers to restart. It's read once at
 launch and then cleared.

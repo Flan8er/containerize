@@ -121,7 +121,31 @@ fn register_actions(cx: &mut App) {
     );
 }
 
+/// Apps opened from Finder get a minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`).
+/// Add the usual install locations, so `container` and anything it runs are
+/// found the same way as from Terminal.
+fn extend_path() {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let extra = ["/usr/local/bin", "/opt/homebrew/bin"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .chain(home.map(|h| h.join(".local/bin")));
+    for dir in extra {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if let Ok(path) = std::env::join_paths(dirs) {
+        // SAFETY: called first thing in `main`, before any other thread exists.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
 fn main() {
+    extend_path();
     application().with_quit_mode(QuitMode::Explicit).run(|cx: &mut App| {
         cx.set_global(Theme::light());
         input::bind_keys(cx);

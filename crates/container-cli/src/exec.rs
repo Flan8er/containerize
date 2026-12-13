@@ -93,9 +93,16 @@ impl ContainerCli {
         &self.program
     }
 
-    /// The binary's full path, found on `PATH` if needed.
+    /// The binary's full path: as given, found on `PATH`, or found in a
+    /// standard install location (see [`resolve_program`]).
     pub fn resolved_program(&self) -> Option<PathBuf> {
         resolve_program(&self.program)
+    }
+
+    /// What actually gets spawned: the resolved full path when there is
+    /// one, so running doesn't depend on the caller's `PATH`.
+    fn executable(&self) -> PathBuf {
+        self.resolved_program().unwrap_or_else(|| self.program.clone())
     }
 
     /// Checks every command against these capabilities before running it.
@@ -122,7 +129,7 @@ impl ContainerCli {
     /// A plugin that can't be described is marked unverified rather than
     /// failing the whole read, so its commands stay usable.
     pub fn read_capabilities(&self) -> Result<Capabilities, CliError> {
-        let root = self.run_words(&self.program, &[DUMP_HELP])?;
+        let root = self.run_words(&self.executable(), &[DUMP_HELP])?;
         let mut caps = Capabilities::from_dump(&root).map_err(|e| CliError::Parse {
             what: "the container help dump",
             message: e.to_string(),
@@ -152,7 +159,7 @@ impl ContainerCli {
         let cmd = Command::from(SystemVersion {
             format: Some(Format::Json),
         });
-        let json = self.run_words(&self.program, &self.argv(&cmd))?;
+        let json = self.run_words(&self.executable(), &self.argv(&cmd))?;
         let parse_error = |message: String| CliError::Parse {
             what: "`container system version` output",
             message,
@@ -251,7 +258,7 @@ impl ContainerCli {
     /// A process ready to configure and spawn. Not checked against the
     /// capabilities; [`output`](Self::output) and [`spawn`](Self::spawn) are.
     pub fn process(&self, cmd: &Command) -> Process {
-        let mut process = Process::new(&self.program);
+        let mut process = Process::new(self.executable());
         process.args(self.argv(cmd));
         process
     }
@@ -407,15 +414,77 @@ fn run_with_timeout(
 }
 
 /// Finds the program on `PATH` if it's a bare name, and follows symlinks.
+/// Finds a bare program name on `PATH`, then in standard install
+/// locations, and follows symlinks.
+///
+/// The fallback matters for GUI apps: launched from Finder or `open`, a Mac
+/// app gets a minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`) without
+/// `/usr/local/bin`, where Apple's installer puts `container`.
 fn resolve_program(program: &Path) -> Option<PathBuf> {
+    resolve_in(program, env::var_os("PATH"), &fallback_dirs())
+}
+
+fn fallback_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![PathBuf::from("/usr/local/bin"), PathBuf::from("/opt/homebrew/bin")];
+    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+        dirs.push(home.join(".local/bin"));
+        dirs.push(home.join("bin"));
+    }
+    dirs
+}
+
+fn resolve_in(program: &Path, path: Option<std::ffi::OsString>, fallbacks: &[PathBuf]) -> Option<PathBuf> {
     let found = if program.components().count() > 1 {
         program.to_path_buf()
     } else {
-        env::split_paths(&env::var_os("PATH")?)
+        let on_path = path.map(|p| env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
+        on_path
+            .iter()
+            .chain(fallbacks)
             .map(|dir| dir.join(program))
             .find(|p| p.is_file())?
     };
     found.canonicalize().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("container-cli-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn finds_the_binary_outside_a_minimal_path() {
+        // A GUI app's PATH doesn't include the install location.
+        let install = temp_dir("install");
+        fs::write(install.join("container"), "").unwrap();
+        let found = resolve_in(
+            Path::new("container"),
+            Some("/usr/bin:/bin:/usr/sbin:/sbin".into()),
+            std::slice::from_ref(&install),
+        );
+        assert_eq!(found, install.join("container").canonicalize().ok());
+    }
+
+    #[test]
+    fn path_wins_over_fallbacks_and_paths_are_used_as_given() {
+        let on_path = temp_dir("path");
+        let fallback = temp_dir("fallback");
+        for dir in [&on_path, &fallback] {
+            fs::write(dir.join("container"), "").unwrap();
+        }
+        let found = resolve_in(Path::new("container"), Some(on_path.clone().into_os_string()), &[fallback]);
+        assert_eq!(found, on_path.join("container").canonicalize().ok());
+
+        let explicit = on_path.join("container");
+        assert_eq!(resolve_in(&explicit, None, &[]), explicit.canonicalize().ok());
+        assert_eq!(resolve_in(Path::new("nope"), Some("/usr/bin".into()), &[]), None);
+    }
 }
 
 impl Runner for ContainerCli {
