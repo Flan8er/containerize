@@ -1,0 +1,680 @@
+{
+  "command" : {
+    "abstract" : "Manage local Kubernetes development clusters (EXPERIMENTAL)",
+    "arguments" : [
+      {
+        "abstract" : "Show the version.",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "version"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "version"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "version"
+      },
+      {
+        "abstract" : "Show help information.",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "short",
+            "name" : "h"
+          },
+          {
+            "kind" : "long",
+            "name" : "help"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "help"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "help"
+      }
+    ],
+    "commandName" : "cluster",
+    "discussion" : "EXAMPLES:\n  Create a cluster by name and list clusters:\n    $ container cluster create --name my-cluster\n    $ container cluster list\n\n  Switch between clusters:\n    $ container cluster create --name second-cluster\n    $ kubectl config use-context my-cluster\n\n  Write the cluster context to an alternate configuration file:\n    $ container cluster write-config --name my-cluster --kubeconfig ~\/.kube\/my-cluster.kubeconfig\n    $ KUBECONFIG=~\/.kube\/my-cluster.kubeconfig kubectl cluster-info\n\n  Run a locally built image in a cluster that shares the local image store:\n    $ container cluster create --name my-cluster --shared-image-store\n    $ container build -t my-hello:dev .\n    $ kubectl run hello --image=my-hello:dev --restart=Never --attach --rm -i\n\n  Stop and delete the cluster:\n    $ container cluster delete --name my-cluster",
+    "shouldDisplay" : true,
+    "subcommands" : [
+      {
+        "abstract" : "Create and start a local Kubernetes cluster and optional worker nodes",
+        "arguments" : [
+          {
+            "abstract" : "Cluster name",
+            "defaultValue" : "cluster-dev",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "name"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "name"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "name"
+          },
+          {
+            "abstract" : "Remove the cluster container after it stops",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "rm"
+              },
+              {
+                "kind" : "long",
+                "name" : "remove"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "rm"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "rm"
+          },
+          {
+            "abstract" : "Number of CPUs to allocate to the container",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "cpus"
+              },
+              {
+                "kind" : "short",
+                "name" : "c"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "cpus"
+            },
+            "sectionTitle" : "Resource options",
+            "shouldDisplay" : true,
+            "valueName" : "cpus"
+          },
+          {
+            "abstract" : "Amount of memory (1MiByte granularity), with optional K, M, G, T, or P suffix",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "memory"
+              },
+              {
+                "kind" : "short",
+                "name" : "m"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "memory"
+            },
+            "sectionTitle" : "Resource options",
+            "shouldDisplay" : true,
+            "valueName" : "memory"
+          },
+          {
+            "abstract" : "Scheme to use when connecting to the container registry. One of (http, https)",
+            "defaultValue" : "https",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "scheme"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "scheme"
+            },
+            "sectionTitle" : "Registry options",
+            "shouldDisplay" : true,
+            "valueName" : "scheme"
+          },
+          {
+            "abstract" : "Maximum number of concurrent downloads",
+            "defaultValue" : "3",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "max-concurrent-downloads"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "max-concurrent-downloads"
+            },
+            "sectionTitle" : "Image fetch options",
+            "shouldDisplay" : true,
+            "valueName" : "max-concurrent-downloads"
+          },
+          {
+            "abstract" : "Node image reference",
+            "defaultValue" : "docker.io\/kindest\/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "node-image"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "node-image"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "node-image"
+          },
+          {
+            "abstract" : "Optional path to a CNI manifest to apply, or \"NONE\" to skip installing a CNI.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "cni"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "cni"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "cni"
+          },
+          {
+            "abstract" : "Worker nodes to create: a number, or count=<n>,cpus=<n>,memory=<size> (repeat for groups of differently sized workers)",
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "workers"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "workers"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "workers"
+          },
+          {
+            "abstract" : "Let nodes pull images from the local image store",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "shared-image-store"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "shared-image-store"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "shared-image-store"
+          },
+          {
+            "abstract" : "Show the version.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "version"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "version"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "version"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "create",
+        "discussion" : "--cpus and --memory size the control-plane node, or the single node if no workers are specified (default 1\/4 of host CPUs and memory, minimum 2 CPUs and 2g). Size workers with --workers count=<n>,cpus=<n>,memory=<size>; a group's count defaults to 1, and cpus and memory left out default to the single-node sizes: 1\/4 of host CPUs and memory (minimum 2 CPUs and 2g).",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "cluster"
+        ]
+      },
+      {
+        "abstract" : "Delete a Kubernetes cluster and its nodes",
+        "aliases" : [
+          "rm"
+        ],
+        "arguments" : [
+          {
+            "abstract" : "Cluster name",
+            "defaultValue" : "cluster-dev",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "name"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "name"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "name"
+          },
+          {
+            "abstract" : "Show the version.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "version"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "version"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "version"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "delete",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "cluster"
+        ]
+      },
+      {
+        "abstract" : "List clusters",
+        "aliases" : [
+          "ls"
+        ],
+        "arguments" : [
+          {
+            "abstract" : "Show information about the nodes on clusters",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "nodes"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "nodes"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "nodes"
+          },
+          {
+            "abstract" : "Format of the output",
+            "allValues" : [
+              "json",
+              "table",
+              "yaml",
+              "toml"
+            ],
+            "completionKind" : {
+              "list" : {
+                "values" : [
+                  "json",
+                  "table",
+                  "yaml",
+                  "toml"
+                ]
+              }
+            },
+            "defaultValue" : "table",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "format"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "format"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "format"
+          },
+          {
+            "abstract" : "Only output the cluster name (the node name with --nodes)",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "quiet"
+              },
+              {
+                "kind" : "short",
+                "name" : "q"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "quiet"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "quiet"
+          },
+          {
+            "abstract" : "Show the version.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "version"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "version"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "version"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "list",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "cluster"
+        ]
+      },
+      {
+        "abstract" : "Write the cluster context to a Kubernetes configuration file",
+        "arguments" : [
+          {
+            "abstract" : "Cluster name",
+            "defaultValue" : "cluster-dev",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "name"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "name"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "name"
+          },
+          {
+            "abstract" : "Path to the kubeconfig file to write or append to (default: ~\/.kube\/config)",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "kubeconfig"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "kubeconfig"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "kubeconfig"
+          },
+          {
+            "abstract" : "Show the version.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "version"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "version"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "version"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "write-config",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "cluster"
+        ]
+      },
+      {
+        "abstract" : "Show subcommand help information.",
+        "arguments" : [
+          {
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "positional",
+            "parsingStrategy" : "default",
+            "shouldDisplay" : true,
+            "valueName" : "subcommands"
+          },
+          {
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              },
+              {
+                "kind" : "longWithSingleDash",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : false,
+            "valueName" : "help"
+          },
+          {
+            "abstract" : "Show the version.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "version"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "version"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "version"
+          }
+        ],
+        "commandName" : "help",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "cluster"
+        ]
+      }
+    ]
+  },
+  "serializationVersion" : 0
+}

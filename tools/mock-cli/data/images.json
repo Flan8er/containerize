@@ -1,0 +1,8 @@
+[
+ {"id":"4f1c9b2e7d3a5b6c8e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f","configuration":{"name":"docker.io/library/nginx:latest","creationDate":"2026-12-08T12:00:00Z","descriptor":{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"sha256:4f1c9b2e","size":10229}},
+  "variants":[{"platform":{"architecture":"arm64","os":"linux","variant":"v8"},"digest":"sha256:aa","size":68157440}]},
+ {"id":"9a8b7c6d5e4f30211223344556677889900aabbccddeeff0011223344556677","configuration":{"name":"docker.io/library/postgres:16","creationDate":"2026-11-30T12:00:00Z","descriptor":{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"sha256:9a8b7c6d","size":10229}},
+  "variants":[{"platform":{"architecture":"arm64","os":"linux","variant":"v8"},"digest":"sha256:bb","size":157286400}]},
+ {"id":"0011223344556677889900aabbccddeeff00112233445566778899aabbccddee","configuration":{"name":"docker.io/library/alpine:3.20","creationDate":"2026-10-15T12:00:00Z","descriptor":{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"sha256:00112233","size":9218}},
+  "variants":[{"platform":{"architecture":"arm64","os":"linux","variant":"v8"},"digest":"sha256:cc","size":4194304},{"platform":{"architecture":"amd64","os":"linux"},"digest":"sha256:dd","size":3670016}]}
+]

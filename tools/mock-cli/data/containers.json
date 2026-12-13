@@ -1,0 +1,21 @@
+[
+ {"id":"web","status":{"state":"running","networks":[{"network":"default","hostname":"web","ipv4Address":"192.168.64.3/24","ipv4Gateway":"192.168.64.1"}],"startedDate":"2026-12-12T09:00:00Z"},
+  "configuration":{"id":"web","creationDate":"2026-12-10T09:00:00Z","image":{"reference":"docker.io/library/nginx:latest","descriptor":{"digest":"sha256:4f1c9b2e7d3a5b6c8e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f","mediaType":"application/vnd.oci.image.index.v1+json","size":10229}},
+   "initProcess":{"executable":"/docker-entrypoint.sh","arguments":["nginx","-g","daemon off;"],"environment":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","NGINX_VERSION=1.27.3"],"workingDirectory":"/","terminal":false},
+   "labels":{"app":"site"},"mounts":[{"destination":"/usr/share/nginx/html","source":"/Users/me/site","type":{"virtiofs":{}},"options":[]}],
+   "networks":[{"network":"default","options":{"hostname":"web"}}],
+   "publishedPorts":[{"containerPort":80,"count":1,"hostAddress":"0.0.0.0","hostPort":8080,"proto":"tcp"}],
+   "platform":{"architecture":"arm64","os":"linux"},"resources":{"cpus":2,"memoryInBytes":1073741824,"cpuOverhead":1}}},
+ {"id":"db","status":{"state":"running","networks":[{"network":"backend","hostname":"db","ipv4Address":"192.168.100.2/24"}]},
+  "configuration":{"id":"db","creationDate":"2026-12-01T09:00:00Z","image":{"reference":"docker.io/library/postgres:16","descriptor":{"digest":"sha256:9a8b7c6d5e4f30211223344556677889900aabbccddeeff0011223344556677","mediaType":"application/vnd.oci.image.index.v1+json","size":10229}},
+   "initProcess":{"executable":"docker-entrypoint.sh","arguments":["postgres"],"environment":["POSTGRES_PASSWORD=example","PGDATA=/var/lib/postgresql/data"],"workingDirectory":"/","terminal":false},
+   "labels":{},"mounts":[{"destination":"/var/lib/postgresql/data","source":"/tmp/mock-container/volumes/pgdata/volume.img","type":{"volume":{"name":"pgdata","format":"ext4"}},"options":[]}],
+   "networks":[{"network":"backend","options":{"hostname":"db"}}],
+   "publishedPorts":[{"containerPort":5432,"count":1,"hostAddress":"127.0.0.1","hostPort":5432,"proto":"tcp"}],
+   "platform":{"architecture":"arm64","os":"linux"},"resources":{"cpus":4,"memoryInBytes":2147483648,"cpuOverhead":1}}},
+ {"id":"worker","status":{"state":"stopped","networks":[]},
+  "configuration":{"id":"worker","creationDate":"2026-11-28T09:00:00Z","image":{"reference":"docker.io/library/alpine:3.20","descriptor":{"digest":"sha256:0011223344556677889900aabbccddeeff00112233445566778899aabbccddee","mediaType":"application/vnd.oci.image.index.v1+json","size":9218}},
+   "initProcess":{"executable":"sh","arguments":["-c","run-jobs"],"environment":[],"workingDirectory":"/","terminal":false},
+   "labels":{},"mounts":[],"networks":[{"network":"default","options":{}}],"publishedPorts":[],
+   "platform":{"architecture":"arm64","os":"linux"},"resources":{"cpus":1,"memoryInBytes":536870912,"cpuOverhead":1}}}
+]

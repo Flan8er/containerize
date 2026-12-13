@@ -1,0 +1,5 @@
+#!/bin/bash
+# Mock 'cluster' plugin: answers the help dump from the 1.7.1 fixture.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ "$*" = "--experimental-dump-help" ] && exec cat "$here/../../../../../../../crates/container-cli/tests/fixtures/1.7.1/cluster.json"
+echo "ok: cluster $*"

@@ -1,0 +1,50 @@
+#!/bin/bash
+# A stand-in for Apple's `container` CLI, for developing the UI without
+# touching the real container services. Answers from the 1.7.1 help dump and
+# canned sample data; every invocation is appended to $MOCK_CONTAINER_LOG.
+#
+#   CONTAINERIZE_CLI="$PWD/tools/mock-cli/bin/container" cargo run
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+data="$here/../data"
+fixtures="$here/../../../crates/container-cli/tests/fixtures/1.7.1"
+[ -n "${MOCK_CONTAINER_LOG:-}" ] && printf '%s\n' "$*" >> "$MOCK_CONTAINER_LOG"
+
+# Drop global flags the real CLI accepts anywhere.
+args=()
+for a in "$@"; do [ "$a" = "--debug" ] || args+=("$a"); done
+set -- "${args[@]}"
+cmd="$*"
+
+case "$cmd" in
+  "--experimental-dump-help") cat "$fixtures/container.json" ;;
+  "system version --format json")
+    echo '[{"appName":"container","buildType":"release","commit":"mock","version":"1.7.1"}]' ;;
+  "system status --format json") cat "$data/status.json" ;;
+  "list --all --format json") cat "$data/containers.json" ;;
+  "stats --format json --no-stream"*)
+    # Varying numbers, so charts have something to show.
+    sleep 1; now=$(date +%s); r() { echo $((RANDOM % $1)); }
+    cat <<JSON
+[{"id":"web","cpuUtilization":0.$((10 + $(r 60))),"memoryUsageBytes":$((30000000 + $(r 8000000))),"memoryLimitBytes":1073741824,"networkRxBytes":$((now * 9000 + $(r 400000))),"networkTxBytes":$((now * 30000 + $(r 900000))),"blockReadBytes":$((now * 200)),"blockWriteBytes":$((now * 50 + $(r 20000))),"numProcesses":3},
+ {"id":"db","cpuUtilization":$((1 + $(r 2))).$((10 + $(r 80))),"memoryUsageBytes":$((200000000 + $(r 40000000))),"memoryLimitBytes":2147483648,"networkRxBytes":$((now * 2000)),"networkTxBytes":$((now * 1000 + $(r 50000))),"blockReadBytes":$((now * 40000 + $(r 2000000))),"blockWriteBytes":$((now * 12000 + $(r 900000))),"numProcesses":9}]
+JSON
+    ;;
+  "image list --format json") cat "$data/images.json" ;;
+  "network list --format json") cat "$data/networks.json" ;;
+  "volume list --format json") cat "$data/volumes.json" ;;
+  "registry list --format json") echo '[{"id":"ghcr.io","name":"ghcr.io","username":"octocat","creationDate":"2026-11-01T10:00:00Z","modificationDate":"2026-11-20T10:00:00Z","labels":{}}]' ;;
+  "builder status --format json") echo '[]' ;;
+  "system dns list --format json") echo '["test"]' ;;
+  "system df --format json") cat "$data/df.json" ;;
+  "system property list --format json") cat "$data/properties.json" ;;
+  "machine list --format json") echo '[]' ;;
+  "logs --follow -n 500 "*)
+    for i in 1 2 3; do echo "2026-12-12T10:00:0$i Listening on :80 (request $i)"; done
+    while true; do sleep 2; echo "$(date -u +%FT%TZ) GET / 200"; done ;;
+  "image pull"*)
+    for p in 10 40 75 100; do printf '\rDownloading layers %s%%' "$p"; sleep 0.4; done
+    echo; echo "Pulled ${@: -1}" ;;
+  "image delete"*"missing"*) echo "Error: image not found: missing" >&2; exit 1 ;;
+  *) sleep 0.3; echo "ok: $cmd" ;;
+esac

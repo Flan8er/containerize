@@ -1,0 +1,513 @@
+{
+  "command" : {
+    "abstract" : "Manage an image builder instance",
+    "arguments" : [
+      {
+        "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "debug"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "debug"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "debug"
+      },
+      {
+        "abstract" : "Show help information.",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "short",
+            "name" : "h"
+          },
+          {
+            "kind" : "long",
+            "name" : "help"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "help"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "help"
+      }
+    ],
+    "commandName" : "builder",
+    "shouldDisplay" : true,
+    "subcommands" : [
+      {
+        "abstract" : "Start the builder container",
+        "arguments" : [
+          {
+            "abstract" : "Number of CPUs to allocate to the builder container",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "cpus"
+              },
+              {
+                "kind" : "short",
+                "name" : "c"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "cpus"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "cpus"
+          },
+          {
+            "abstract" : "Amount of builder container memory (1MiByte granularity), with optional K, M, G, T, or P suffix",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "memory"
+              },
+              {
+                "kind" : "short",
+                "name" : "m"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "memory"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "memory"
+          },
+          {
+            "abstract" : "DNS nameserver IP address",
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "dns"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "dns"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "ip"
+          },
+          {
+            "abstract" : "Default DNS domain",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "dns-domain"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "dns-domain"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "domain"
+          },
+          {
+            "abstract" : "DNS options",
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "dns-option"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "dns-option"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "option"
+          },
+          {
+            "abstract" : "DNS search domains",
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "dns-search"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "dns-search"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "domain"
+          },
+          {
+            "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "debug"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "debug"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "debug"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "start",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "builder"
+        ]
+      },
+      {
+        "abstract" : "Display the builder container status",
+        "arguments" : [
+          {
+            "abstract" : "Format of the output",
+            "allValues" : [
+              "json",
+              "table",
+              "yaml",
+              "toml"
+            ],
+            "completionKind" : {
+              "list" : {
+                "values" : [
+                  "json",
+                  "table",
+                  "yaml",
+                  "toml"
+                ]
+              }
+            },
+            "defaultValue" : "table",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "option",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "format"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "format"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "format"
+          },
+          {
+            "abstract" : "Only output the container ID",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "quiet"
+              },
+              {
+                "kind" : "short",
+                "name" : "q"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "quiet"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "quiet"
+          },
+          {
+            "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "debug"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "debug"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "debug"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "status",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "builder"
+        ]
+      },
+      {
+        "abstract" : "Stop the builder container",
+        "arguments" : [
+          {
+            "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "debug"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "debug"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "debug"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "stop",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "builder"
+        ]
+      },
+      {
+        "abstract" : "Delete the builder container",
+        "aliases" : [
+          "rm"
+        ],
+        "arguments" : [
+          {
+            "abstract" : "Delete the builder even if it is running",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "force"
+              },
+              {
+                "kind" : "short",
+                "name" : "f"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "force"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "force"
+          },
+          {
+            "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "long",
+                "name" : "debug"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "debug"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "debug"
+          },
+          {
+            "abstract" : "Show help information.",
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : true,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "delete",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "builder"
+        ]
+      },
+      {
+        "abstract" : "Show subcommand help information.",
+        "arguments" : [
+          {
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "positional",
+            "parsingStrategy" : "default",
+            "shouldDisplay" : true,
+            "valueName" : "subcommands"
+          },
+          {
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              },
+              {
+                "kind" : "longWithSingleDash",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : false,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "help",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "builder"
+        ]
+      }
+    ]
+  },
+  "serializationVersion" : 0
+}

@@ -1,0 +1,4 @@
+[
+ {"id":"pgdata","configuration":{"name":"pgdata","driver":"local","format":"ext4","source":"/tmp/mock-container/volumes/pgdata/volume.img","creationDate":"2026-12-01T09:00:00Z","labels":{},"options":{},"sizeInBytes":549755813888}},
+ {"id":"cache","configuration":{"name":"cache","driver":"local","format":"ext4","source":"/tmp/mock-container/volumes/cache/volume.img","creationDate":"2026-11-15T09:00:00Z","labels":{"com.apple.container.resource.anonymous":""},"options":{}}}
+]

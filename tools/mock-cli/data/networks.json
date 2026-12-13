@@ -1,0 +1,4 @@
+[
+ {"id":"default","configuration":{"name":"default","creationDate":"2026-10-01T09:00:00Z","mode":"nat","labels":{},"plugin":"container-network-vmnet","options":{}},"status":{"ipv4Subnet":"192.168.64.0/24","ipv4Gateway":"192.168.64.1"}},
+ {"id":"backend","configuration":{"name":"backend","creationDate":"2026-12-01T09:00:00Z","mode":"nat","ipv4Subnet":"192.168.100.0/24","labels":{"env":"dev"},"plugin":"container-network-vmnet","options":{}},"status":{"ipv4Subnet":"192.168.100.0/24","ipv4Gateway":"192.168.100.1"}}
+]

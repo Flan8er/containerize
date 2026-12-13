@@ -1,0 +1,2 @@
+[{"id":"web","cpuUtilization":0.034,"memoryUsageBytes":31457280,"memoryLimitBytes":1073741824,"networkRxBytes":5242880,"networkTxBytes":20971520,"blockReadBytes":1048576,"blockWriteBytes":0,"numProcesses":3},
+ {"id":"db","cpuUtilization":0.121,"memoryUsageBytes":209715200,"memoryLimitBytes":2147483648,"networkRxBytes":1048576,"networkTxBytes":524288,"blockReadBytes":52428800,"blockWriteBytes":10485760,"numProcesses":9}]

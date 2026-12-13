@@ -1,0 +1,600 @@
+{
+  "command" : {
+    "abstract" : "Build an image from a Dockerfile or Containerfile",
+    "arguments" : [
+      {
+        "abstract" : "Add the architecture type to the build",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "arch"
+          },
+          {
+            "kind" : "short",
+            "name" : "a"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "arch"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "value"
+      },
+      {
+        "abstract" : "Set build-time variables",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "build-arg"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "build-arg"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "key=val"
+      },
+      {
+        "abstract" : "Cache imports for the build",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "cache-in"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "cache-in"
+        },
+        "shouldDisplay" : false,
+        "valueName" : "value"
+      },
+      {
+        "abstract" : "Cache exports for the build",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "cache-out"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "cache-out"
+        },
+        "shouldDisplay" : false,
+        "valueName" : "value"
+      },
+      {
+        "abstract" : "Number of CPUs to allocate to the builder container",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "cpus"
+          },
+          {
+            "kind" : "short",
+            "name" : "c"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "cpus"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "cpus"
+      },
+      {
+        "abstract" : "Path to Dockerfile",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "file"
+          },
+          {
+            "kind" : "short",
+            "name" : "f"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "file"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "path"
+      },
+      {
+        "abstract" : "Set a label",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "label"
+          },
+          {
+            "kind" : "short",
+            "name" : "l"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "label"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "key=val"
+      },
+      {
+        "abstract" : "Amount of builder container memory (1MiByte granularity), with optional K, M, G, T, or P suffix",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "memory"
+          },
+          {
+            "kind" : "short",
+            "name" : "m"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "memory"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "memory"
+      },
+      {
+        "abstract" : "Do not use cache",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "no-cache"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "no-cache"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "no-cache"
+      },
+      {
+        "abstract" : "Output configuration for the build (format: type=<oci|tar|local>[,dest=])",
+        "defaultValue" : "type=oci",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "output"
+          },
+          {
+            "kind" : "short",
+            "name" : "o"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "output"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "value"
+      },
+      {
+        "abstract" : "Add the OS type to the build",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "os"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "os"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "value"
+      },
+      {
+        "abstract" : "Add the platform to the build (format: os\/arch[\/variant], takes precedence over --os and --arch) [environment: CONTAINER_DEFAULT_PLATFORM]",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "platform"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "platform"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "platform"
+      },
+      {
+        "abstract" : "Progress type (format: auto|plain|tty)",
+        "defaultValue" : "auto",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "progress"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "progress"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "type"
+      },
+      {
+        "abstract" : "Suppress build output",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "quiet"
+          },
+          {
+            "kind" : "short",
+            "name" : "q"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "quiet"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "quiet"
+      },
+      {
+        "abstract" : "Set build-time secrets (format: id=<key>[,env=<ENV_VAR>|,src=<local\/path>])",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "secret"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "secret"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "id=key,..."
+      },
+      {
+        "abstract" : "Forward SSH agent authentication to the build (format: default)",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "ssh"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "ssh"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "default"
+      },
+      {
+        "abstract" : "Name for the built image",
+        "defaultValue" : "2523bceb-ab52-4c6f-a9e1-16ec497184d7",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "short",
+            "name" : "t"
+          },
+          {
+            "kind" : "long",
+            "name" : "tag"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "tag"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "name"
+      },
+      {
+        "abstract" : "Set the target build stage",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "target"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "target"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "stage"
+      },
+      {
+        "abstract" : "Builder shim vsock port",
+        "defaultValue" : "8088",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "vsock-port"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "vsock-port"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "port"
+      },
+      {
+        "abstract" : "Enable debug output [environment: CONTAINER_DEBUG]",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "debug"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "debug"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "debug"
+      },
+      {
+        "abstract" : "DNS nameserver IP address",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "dns"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "dns"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "ip"
+      },
+      {
+        "abstract" : "Default DNS domain",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "dns-domain"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "dns-domain"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "domain"
+      },
+      {
+        "abstract" : "DNS options",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "dns-option"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "dns-option"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "option"
+      },
+      {
+        "abstract" : "DNS search domains",
+        "isOptional" : true,
+        "isRepeating" : true,
+        "kind" : "option",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "dns-search"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "dns-search"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "domain"
+      },
+      {
+        "abstract" : "Build directory",
+        "defaultValue" : ".",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "positional",
+        "parsingStrategy" : "default",
+        "shouldDisplay" : true,
+        "valueName" : "context-dir"
+      },
+      {
+        "abstract" : "Pull latest image",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "long",
+            "name" : "pull"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "pull"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "pull"
+      },
+      {
+        "abstract" : "Show help information.",
+        "isOptional" : true,
+        "isRepeating" : false,
+        "kind" : "flag",
+        "names" : [
+          {
+            "kind" : "short",
+            "name" : "h"
+          },
+          {
+            "kind" : "long",
+            "name" : "help"
+          }
+        ],
+        "parsingStrategy" : "default",
+        "preferredName" : {
+          "kind" : "long",
+          "name" : "help"
+        },
+        "shouldDisplay" : true,
+        "valueName" : "help"
+      }
+    ],
+    "commandName" : "build",
+    "shouldDisplay" : true,
+    "subcommands" : [
+      {
+        "abstract" : "Show subcommand help information.",
+        "arguments" : [
+          {
+            "isOptional" : true,
+            "isRepeating" : true,
+            "kind" : "positional",
+            "parsingStrategy" : "default",
+            "shouldDisplay" : true,
+            "valueName" : "subcommands"
+          },
+          {
+            "isOptional" : true,
+            "isRepeating" : false,
+            "kind" : "flag",
+            "names" : [
+              {
+                "kind" : "short",
+                "name" : "h"
+              },
+              {
+                "kind" : "long",
+                "name" : "help"
+              },
+              {
+                "kind" : "longWithSingleDash",
+                "name" : "help"
+              }
+            ],
+            "parsingStrategy" : "default",
+            "preferredName" : {
+              "kind" : "long",
+              "name" : "help"
+            },
+            "shouldDisplay" : false,
+            "valueName" : "help"
+          }
+        ],
+        "commandName" : "help",
+        "shouldDisplay" : true,
+        "superCommands" : [
+          "build"
+        ]
+      }
+    ]
+  },
+  "serializationVersion" : 0
+}
